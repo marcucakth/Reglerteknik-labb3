@@ -21,7 +21,7 @@ Gd = -(tau * s + 1) / namnare;
 
 studentModel.G = G;
 studentModel.Gd = Gd;
-[ok, report] = controlLab3('checkModel', problem, studentModel)
+%[ok, report] = controlLab3('checkModel', problem, studentModel)
 
 %1.2
 %gjort
@@ -32,8 +32,23 @@ d0 = problem.specifications.stepDisturbance;
 trmax = problem.specifications.riseTime;
 s = tf('s');
 tEnd = 5*trmax; % final time, 5 times the rise-time spec
-% figure, step(G*umax, s*G*umax, tEnd) % output and rate, step of size umax in u
-% figure, step(Gd*d0, s*Gd*d0, tEnd) % output and rate, step of size d0 in d
+%figure, step(G*umax, s*G*umax, tEnd); legend("vertikal hastighet (t)", "höjd(t)") % output and rate, step of size umax in u
+%figure, step(Gd*d0, s*Gd*d0, tEnd); legend("vertikal hastighet (t)", "höjd(t)") % % output and rate, step of size d0 in d
 
 pole(G)
-% 
+% 1.4
+%skivet i latex
+%% 
+%2.1
+K = 1;
+
+% Definiera din modell-struct från Steg 1
+model = struct('G', G, 'Gd', Gd);
+
+% Testa några olika värden på P-förstärkningen K samtidigt
+designs = {struct('name', 'P (K=0.5)', 'F', 0.5), ...
+    struct('name', 'P (K=1.0)', 'F', 1.0), ...
+    struct('name', 'P (K=2.0)', 'F', 2.0)};
+
+% Plotta stegsvar för referens (r_0) och störning (d_0)
+controlLab3('plot', problem, model, designs)
