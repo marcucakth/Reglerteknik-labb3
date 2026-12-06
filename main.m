@@ -1,5 +1,5 @@
 clc; clear all; close all;
-% Exempel för applikation C (Helikopter) och födelsedatum 2001-05-17:
+% Exempel för applikation C (Helikopter) och födelsedatum 2004-07-28:
 problem = controlLab3('create', 'C', [2004 7 28]);
 
 % Skriv ut alla parametrar och specifikationer med enheter i kommandofönstret:
@@ -10,6 +10,10 @@ m = problem.parameters.m;
 b = problem.parameters.b;
 tau = problem.parameters.tau_T;
 K_v = problem.parameters.Kv;
+
+% C.8
+
+
 
 %1.1
 
@@ -32,10 +36,10 @@ d0 = problem.specifications.stepDisturbance;
 trmax = problem.specifications.riseTime;
 s = tf('s');
 tEnd = 5*trmax; % final time, 5 times the rise-time spec
-%figure, step(G*umax, s*G*umax, tEnd); legend("vertikal hastighet (t)", "höjd(t)") % output and rate, step of size umax in u
-%figure, step(Gd*d0, s*Gd*d0, tEnd); legend("vertikal hastighet (t)", "höjd(t)") % % output and rate, step of size d0 in d
+%figure, step(G*umax, s*G*umax, tEnd);title('Response with u=u_{max}'); legend("höjd h(t)", "vertikal hastighet v(t)") % output and rate, step of size umax in u
+%figure, step(Gd*d0, s*Gd*d0, tEnd); title('Response with Fd = d0');legend("höjd h(t)", "vertikal hastighet v(t)") % % output and rate, step of size d0 in d
 
-pole(G)
+disp(pole(G))
 % 1.4
 %skivet i latex
 %% 
@@ -52,3 +56,66 @@ designs = {struct('name', 'P (K=0.5)', 'F', 0.5), ...
 
 % Plotta stegsvar för referens (r_0) och störning (d_0)
 controlLab3('plot', problem, model, designs)
+
+%% 2.2 Kontroll av 
+r0 = problem.specifications.reference;
+K_test = umax / r0;
+Fr_test = tf(1, [trmax 1]);
+
+Gry = minreal((Fr_test * K_test * G) / (1 + K_test * G));
+Gru = minreal((Fr_test * K_test) / (1 + K_test * G));
+Gdy = minreal(Gd / (1 + K_test * G));
+Gdu = minreal((-K_test * Gd) / (1 + K_test * G));
+
+model = struct('G', G, 'Gd', Gd);
+design1 = struct('name', 'Check', 'F', K_test, 'Fr', Fr_test);
+design2 = struct('name', 'Check, my closed loops', 'Gry', Gry, 'Gru', Gru, 'Gdy', Gdy, 'Gdu', Gdu);
+controlLab3('plot', problem, model, {design1, design2})
+
+
+%% 2.3
+Fr_test = 1;
+K_test = 0.519; % Ändra tills kriterierna är uppfyllda.
+Gry = minreal((Fr_test * K_test * G) / (1 + K_test * G));
+info = stepinfo(Gry);
+fprintf('K = %.2f -> RiseTime = %.3f s, Overshoot = %.2f %%, SettlingTime = %.3f s\n', ...
+    K_test, info.RiseTime, info.Overshoot, info.SettlingTime);
+
+%% 2.4 Bör kanske de-chatify före redovisning. men logiken är simpel
+% 2.4 Analysis of P controller (K = 0.52)
+K = 0.519;
+L_p = minreal(K * G);
+Gry_p = minreal((K * G) / (1 + K * G));
+Gru_p = minreal(K / (1 + K * G));
+Gdy_p = minreal(Gd / (1 + K * G));
+Gdu_p = minreal((-K * Gd) / (1 + K * G));
+
+% Q3: Crossover frequency, phase margin, gain margin
+figure, margin(L_p); grid on;
+[Gm, Pm, Wcg, Wcp] = margin(L_p);
+fprintf('Q3: wc = %.3f rad/s, Pm = %.2f deg, Am = %.2f (instability at K = %.2f)\n', ...
+    Wcp, Pm, Gm, K * Gm);
+
+% Q4: Closed-loop bandwidth
+wB = bandwidth(Gry_p);
+fprintf('Q4: Bandwidth wB = %.3f rad/s\n', wB);
+
+% Q5 & Q6: Plot time responses and check max control & disturbance error
+designP = struct('name', 'P (K=0.52)', 'F', K);
+controlLab3('plot', problem, model, {designP});
+
+[u_ref, ~] = step(Gru_p * r0, 20);
+[y_dist, ~] = step(Gdy_p * d0, 20);
+fprintf('Q5: Max |u| on ref step = %.3f deg (limit umax = %.2f deg)\n', max(abs(u_ref)), umax);
+fprintf('Q6: Max disturbance deviation = %.3f m (limit ed_max = %.2f m), stationary error = %.3f m\n', ...
+    max(abs(y_dist)), problem.specifications.maxPeakError, abs(y_dist(end)));
+
+%% 3.1 Lead delen
+K = 0.5;
+beta = 0.5;
+tau_d = 0.5;
+F_lead = K*tf([tau_d 1],[beta*tau_d 1]);
+Gry = minreal((F_lead * G) / (1 + F_lead * G));
+info = stepinfo(Gry);
+fprintf('Lead controller: RiseTime = %.3f s, Overshoot = %.2f %%, SettlingTime = %.3f s\n', ...
+    info.RiseTime, info.Overshoot, info.SettlingTime);
