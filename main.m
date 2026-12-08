@@ -254,3 +254,80 @@ fprintf('Ref : tr = %.2f s (<=2.5), Mp = %.2f%% (<=5), ts = %.2f s (<=9), max|u|
     info_r.RiseTime, info_r.Overshoot, info_r.SettlingTime, max(abs(u_r)));
 fprintf('Dist: max|y| = %.3f m (<=0.12), ts_d = %.2f s (<=7), max|u| = %.2f deg (<=2.2)\n', ...
     max(abs(y_d)), ts_d, max(abs(u_d)));
+% designFs = struct('name', 'Lead-lag', 'F', Fs);
+% controlLab3('plot', problem, model, {designFs});
+
+
+%% 5 State space model
+
+
+A = [-1 / tau,    -K_v / tau,   0;
+    1/m,            -b/m,           0;
+    0,              1,              0];
+
+B = [K_u / tau; 0; 0];
+
+Bd = [0; -1/ m; 0];
+
+C= [0,0,1];
+
+
+studentModel.A = A; studentModel.B = B;
+studentModel.Bd = Bd; studentModel.C = C;
+[ok, report] = controlLab3('checkModel', problem, studentModel);
+
+%% 5.2 State feedback by pole placement
+rank(ctrb(A, B)); % Måste bli 3
+
+% Välj 3 slutna poler och beräkna L (justera dessa tills plotten blir godkänd!)
+
+poles = [-1.5 + 2i, -1.5 - 2i, -0.85];
+L = place(A, B, poles);
+l0 = 1 / (-C * ((A - B*L) \ B));
+sys_ry = ss(A - B*L, B*l0, C, 0);
+sys_ru = ss(A - B*L, B*l0, -L, l0);
+info   = stepinfo(sys_ry);
+[u_ref, ~] = step(sys_ru * problem.specifications.reference, 15);
+
+fprintf('5.2: RiseTime = %.2f s (max %.2f), Overshoot = %.2f %% (max %.1f), Settling = %.2f s (max %.1f), Max |u| = %.2f deg (max %.2f)\n', ...
+    info.RiseTime, problem.specifications.riseTime, ...
+    info.Overshoot, problem.specifications.maxOvershoot/100, ...
+    info.SettlingTime, problem.specifications.settlingTime, ...
+    max(abs(u_ref)), umax);
+
+modelSS  = struct('A', A, 'B', B, 'C', C, 'Bd', Bd);
+designSF = struct('name', 'State feedback', 'L', L, 'l0', l0);
+% controlLab3('plot', problem, modelSS, {designSF})
+
+%% 5.3 State feedback with integral action
+% 1. Utvidgade systemmatriser (4 tillstånd: [x; x_I])
+Abar  = [A, zeros(3, 1); -C, 0];
+Bbar  = [B; 0];
+Brbar = [zeros(3, 1); 1];
+Bdbar = [Bd; 0];
+Cbar  = [C, 0];
+
+studentModel.Abar  = Abar;
+studentModel.Bbar  = Bbar;
+studentModel.Brbar = Brbar;
+studentModel.Bdbar = Bdbar;
+studentModel.Cbar  = Cbar;
+[ok_int, report_int] = controlLab3('checkModel', problem, studentModel)
+
+% 2. Kontrollera styrbarhet (ska bli 4)
+rank(ctrb(Abar, Bbar))
+
+% 3. Välj 4 poler (dina 3 från 5.2 + 1 integratorpol) och beräkna Lbar
+p4        = -1.8;
+poles_bar = [poles, p4];
+Lbar      = place(Abar, Bbar, poles_bar);
+
+% Plotta båda regulatorerna (Steg 5.4) för att se att alla 4 grafer klarar kraven:
+designSFI = struct('name', 'State feedback + I', 'Lbar', Lbar);
+controlLab3('plot', problem, modelSS, {designSF, designSFI})
+%% 5.4
+
+model = struct('A',A, 'B',B, 'C',C, 'Bd',Bd);
+design1 = struct('name','State feedback', 'L',L, 'l0',l0);
+design2 = struct('name','State feedback + I', 'Lbar',Lbar);
+controlLab3('plot', problem, model, {design1, design2})
