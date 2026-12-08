@@ -78,13 +78,13 @@ Fr_test = 1;
 K_test = 0.519; % Ändra tills kriterierna är uppfyllda.
 Gry = minreal((Fr_test * K_test * G) / (1 + K_test * G));
 info = stepinfo(Gry);
-fprintf('K = %.2f -> RiseTime = %.3f s, Overshoot = %.2f %%, SettlingTime = %.3f s\n', ...
+fprintf('K = %.3f -> RiseTime = %.3f s, Overshoot = %.2f %%, SettlingTime = %.3f s\n', ...
     K_test, info.RiseTime, info.Overshoot, info.SettlingTime);
 
 %% 2.4 Bör kanske de-chatify före redovisning. men logiken är simpel
 % 2.4 Analysis of P controller (K = 0.52)
 K = 0.519;
-L_p = minreal(K * G);
+L_p = minreal(G * K);
 Gry_p = minreal((K * G) / (1 + K * G));
 Gru_p = minreal(K / (1 + K * G));
 Gdy_p = minreal(Gd / (1 + K * G));
@@ -111,11 +111,61 @@ fprintf('Q6: Max disturbance deviation = %.3f m (limit ed_max = %.2f m), station
     max(abs(y_dist)), problem.specifications.maxPeakError, abs(y_dist(end)));
 
 %% 3.1 Lead delen
-K = 0.5;
-beta = 0.5;
-tau_d = 0.5;
-F_lead = K*tf([tau_d 1],[beta*tau_d 1]);
+wc = Wcp * 1.5; % gör systemet snabbare
+G_wc = freqresp(G, wc);
+pmax = 63.8 - (180 + rad2deg(angle(G_wc)));
+beta = (1 - sin(deg2rad(pmax))) / (1 + sin(deg2rad(pmax)));
+tau_d = 1 / (wc * sqrt(beta));
+K = sqrt(beta) / abs(G_wc);
+
+F_lead = K * tf([tau_d 1], [beta*tau_d 1]);
 Gry = minreal((F_lead * G) / (1 + F_lead * G));
+Gru = minreal(F_lead / (1 + F_lead * G));
+
 info = stepinfo(Gry);
-fprintf('Lead controller: RiseTime = %.3f s, Overshoot = %.2f %%, SettlingTime = %.3f s\n', ...
-    info.RiseTime, info.Overshoot, info.SettlingTime);
+[u_step, ~] = step(Gru * r0, 20);
+fprintf('Lead controller wc=%.2f: RiseTime = %.3f s, Overshoot = %.2f %%, SettlingTime = %.3f s, Max |u| = %.3f deg\n', ...
+    wc,info.RiseTime, info.Overshoot, info.SettlingTime, max(abs(u_step)));
+
+%% 3.2 Lag delen
+wc = Wcp * 1.8; % gör systemet snabbare
+G_wc = freqresp(G, wc);
+pmax = 63.8+5.7 - (180 + rad2deg(angle(G_wc))); % adjust p desired
+beta = (1 - sin(deg2rad(pmax))) / (1 + sin(deg2rad(pmax)));
+tau_d = 1 / (wc * sqrt(beta));
+K = sqrt(beta) / abs(G_wc);
+tau_i = 10/wc;
+gamma = 0;
+
+Fs = K * tf([tau_d 1], [beta*tau_d 1])*tf([tau_i 1],[tau_i gamma]);
+Gry = minreal((Fs * G) / (1 + Fs * G));
+Gru = minreal(Fs / (1 + Fs * G));
+
+info = stepinfo(Gry);
+[u_step, ~] = step(Gru * r0, 20);
+fprintf('Lead-lag controller wc=%.2f: RiseTime = %.3f s, Overshoot = %.2f %%, SettlingTime = %.3f s, Max |u| = %.3f deg\n', ...
+    wc,info.RiseTime, info.Overshoot, info.SettlingTime, max(abs(u_step)));
+
+%% 3.3 Snabbare Lag del
+wc = Wcp * 1.75; % gör systemet snabbare
+G_wc = freqresp(G, wc);
+pmax = 63.8+5.7 - (180 + rad2deg(angle(G_wc))); % adjust p desired
+beta = (1 - sin(deg2rad(pmax))) / (1 + sin(deg2rad(pmax)));
+tau_d = 1 / (wc * sqrt(beta));
+K = sqrt(beta) / abs(G_wc);
+A = [10, 5, 3, 2];
+tau_i = 10/wc;
+gamma = 0;
+
+for i = A
+    tau_i = 10/wc;
+
+Fs = K * tf([tau_d 1], [beta*tau_d 1])*tf([tau_i 1],[tau_i gamma]);
+Gry = minreal((Fs * G) / (1 + Fs * G));
+Gru = minreal(Fs / (1 + Fs * G));
+
+info = stepinfo(Gry);
+[u_step, ~] = step(Gru * r0, 20);
+fprintf('Lead-lag controller wc=%.2f: RiseTime = %.3f s, Overshoot = %.2f %%, SettlingTime = %.3f s, Max |u| = %.3f deg\n', ...
+    wc,info.RiseTime, info.Overshoot, info.SettlingTime, max(abs(u_step)));
+end
