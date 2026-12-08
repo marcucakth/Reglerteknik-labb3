@@ -148,17 +148,17 @@ fprintf('Lead-lag controller wc=%.2f: RiseTime = %.3f s, Overshoot = %.2f %%, Se
 
 %% 3.3 Snabbare Lag del
 wc = Wcp * 1.75; % gör systemet snabbare
+A = [10, 5, 3, 2];
+gamma = 0;
+
+for i = 1:length(A)
+
+tau_i = A(i)/wc;
 G_wc = freqresp(G, wc);
 pmax = 63.8+5.7 - (180 + rad2deg(angle(G_wc))); % adjust p desired
 beta = (1 - sin(deg2rad(pmax))) / (1 + sin(deg2rad(pmax)));
 tau_d = 1 / (wc * sqrt(beta));
 K = sqrt(beta) / abs(G_wc);
-A = [10, 5, 3, 2];
-tau_i = 10/wc;
-gamma = 0;
-
-for i = A
-    tau_i = 10/wc;
 
 Fs = K * tf([tau_d 1], [beta*tau_d 1])*tf([tau_i 1],[tau_i gamma]);
 Gry = minreal((Fs * G) / (1 + Fs * G));
@@ -166,6 +166,38 @@ Gru = minreal(Fs / (1 + Fs * G));
 
 info = stepinfo(Gry);
 [u_step, ~] = step(Gru * r0, 20);
-fprintf('Lead-lag controller wc=%.2f: RiseTime = %.3f s, Overshoot = %.2f %%, SettlingTime = %.3f s, Max |u| = %.3f deg\n', ...
-    wc,info.RiseTime, info.Overshoot, info.SettlingTime, max(abs(u_step)));
+fprintf('Lead-lag controller tau_i*wc=%.d wc=%.2f: RiseTime = %.3f s, Overshoot = %.2f %%, SettlingTime = %.3f s, Max |u| = %.3f deg\n', ...
+    tau_i*wc, wc,info.RiseTime, info.Overshoot, info.SettlingTime, max(abs(u_step)));
 end
+
+% designFs = struct('name', 'Lead-lag', 'F', Fs);
+% controlLab3('plot', problem, model, {designFs});
+
+%% 4.2
+
+wc = Wcp * 1.75; % gör systemet snabbare
+A = [10, 5, 3, 2];
+gamma = 0;
+
+for i = 1:length(A)
+
+    tau_i = A(i)/wc;
+    lag_phase_loss = rad2deg(atan(1/ (wc* tau_i)));
+    G_wc = freqresp(G, wc);
+    pmax = 63.8+lag_phase_loss - (180 + rad2deg(angle(G_wc))); % adjust p desired
+    beta = (1 - sin(deg2rad(pmax))) / (1 + sin(deg2rad(pmax)));
+    tau_d = 1 / (wc * sqrt(beta));
+    K = sqrt(beta) / abs(G_wc);
+
+    Fs = K * tf([tau_d 1], [beta*tau_d 1])*tf([tau_i 1],[tau_i gamma]);
+    Gry = minreal((Fs * G) / (1 + Fs * G));
+    Gru = minreal(Fs / (1 + Fs * G));
+
+    info = stepinfo(Gry);
+    [u_step, ~] = step(Gru * r0, 20);
+    fprintf('Lead-lag controller tau_i*wc=%.d wc=%.2f: RiseTime = %.3f s, Overshoot = %.2f %%, SettlingTime = %.3f s, Max |u| = %.3f deg\n', ...
+        tau_i*wc, wc,info.RiseTime, info.Overshoot, info.SettlingTime, max(abs(u_step)));
+end
+
+% designFs = struct('name', 'Lead-lag', 'F', Fs);
+% controlLab3('plot', problem, model, {designFs});
