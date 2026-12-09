@@ -70,6 +70,7 @@ set(gcf, 'Name', '2.2: Closed-loop verification', 'NumberTitle', 'off');
 %% 2.3
 Fr_test = 1;
 K_test = 0.519; % Ändra tills kriterierna är uppfyllda. 0.519
+K_P = K_test;
 Gry = minreal((Fr_test * K_test * G) / (1 + K_test * G));
 info = stepinfo(Gry); % Testa bara ett steg tills uppfyllt.
 fprintf('\n2.3: K = %.3f -> RiseTime = %.3f s, Overshoot = %.2f %%, SettlingTime = %.3f s\n', ...
@@ -102,7 +103,7 @@ set(gcf, 'Name', '2.4 Q5-Q6: P-control', 'NumberTitle', 'off');
 fprintf('\nQ5: Max |u| on ref step = %.3f deg (limit umax = %.2f deg)\n', max(abs(u_ref)), umax);
 fprintf('\nQ6: Max disturbance deviation = %.3f m (limit ed_max = %.2f m), stationary error = %.3f m\n', ...
     max(abs(y_dist)), problem.specifications.maxPeakError, abs(y_dist(end)));
-
+fprintf('\nQ4: From bodediagram bandwidth wB = %.3f rad/s\n', bandwidth(Gry_p));
 %% 3.1 Lead delen - Repeat until criteria is met
 wc = Wcp * 1.5; % Adjust the factor to tune the lead part
 G_wc = freqresp(G, wc); % Gives the amplitude and the phase at a given frequency
@@ -131,6 +132,7 @@ tau_i = 10/wc;
 gamma = 0;
 
 Fs = K * tf([tau_d 1], [beta*tau_d 1])*tf([tau_i 1],[tau_i gamma]);
+F_ll3 = Fs;
 Gry = minreal((Fs * G) / (1 + Fs * G));
 Gru = minreal(Fs / (1 + Fs * G));
 
@@ -163,7 +165,7 @@ info = stepinfo(Gry);
 fprintf('Lead-lag controller tau_i*wc=%1.f wc=%.2f: RiseTime = %.3f s, Overshoot = %.2f %%, SettlingTime = %.3f s, Max |u| = %.3f deg\n', ...
     tau_i*wc, wc,info.RiseTime, info.Overshoot, info.SettlingTime, max(abs(u_step)));
 end
-
+F_ll3 = Fs;
 designFs = struct('name', 'Lead-lag', 'F', Fs);
 controlLab3('plot', problem, model, {designFs});
 set(gcf, 'Name', '3.3: Lead-lag', 'NumberTitle', 'off');
@@ -222,6 +224,7 @@ tau_d = 1 / (wc * sqrt(beta));
 Flag = tf([tau_i 1], [tau_i gamma]);
 K = sqrt(beta) / (abs(G_wc) * abs(freqresp(Flag, wc)));
 Fs = K * tf([tau_d 1], [beta*tau_d 1]) * Flag;
+F_ll4 = Fs;
 
 tau_f = 0.75; % Change until criteria is met. start at tau_i, look at bode diagram
 
@@ -281,7 +284,7 @@ rank(ctrb(A, B)); % Måste bli 3
 
 % Välj 3 slutna poler och beräkna L (justera dessa tills plotten blir godkänd!)
 
-poles = [-1.5 + 2i, -1.5 - 2i, -0.85];
+poles = [-1.5 + 2i, -1.5 - 2i, -1.1];
 L = place(A, B, poles);
 l0 = 1 / (-C * ((A - B*L) \ B));
 sys_ry = ss(A - B*L, B*l0, C, 0);
@@ -325,9 +328,123 @@ Lbar      = place(Abar, Bbar, poles_bar);
 % Plotta båda regulatorerna (Steg 5.4) för att se att alla 4 grafer klarar kraven:
 designSFI = struct('name', 'State feedback + I', 'Lbar', Lbar);
 controlLab3('plot', problem, modelSS, {designSF, designSFI})
-%% 5.4
+%% 5.4 simulating the designs
 
 model = struct('A',A, 'B',B, 'C',C, 'Bd',Bd);
 design1 = struct('name','State feedback', 'L',L, 'l0',l0);
 design2 = struct('name','State feedback + I', 'Lbar',Lbar);
 controlLab3('plot', problem, model, {design1, design2})
+
+%% 5.5 questions to answer
+%5.5.1
+% Tillstånden i min modell är ..., deras fysikaliska betydelse är ...
+% 
+%5.5.2 
+eig(A)
+pole(G)
+ % egenvärdena är samma som polerna. ordningen spelar inte någon roll.
+
+
+
+%% 6 Robustness and comparison
+tau_delay     = problem.uncertainty.delay; % 0.25 s
+designs_final = {designFr, designSFI};
+
+%% 6.1 Unmodeled delay
+% Nominella loopförstärkningar: G*F för Lead-lag, Lg för State feedback + I
+L_LL  = minreal(G * F_ll4);
+L_SFI = ss(Abar, Bbar, Lbar, 0);
+
+m_LL  = allmargin(L_LL);
+m_SFI = allmargin(L_SFI);
+
+fprintf('\n--- 6.1 Nominal Margins & Delay Margin (tau_delay = %.2f s) ---\n', tau_delay);
+fprintf('Lead-lag + Fr : wc = %.3f rad/s, Pm = %.2f deg, tau_m = %.3f s\n', ...
+    m_LL.PMFrequency(end), m_LL.PhaseMargin(end), m_LL.DelayMargin(end));
+fprintf('State fb + I  : wc = %.3f rad/s, Pm = %.2f deg, tau_m = %.3f s\n', ...
+    m_SFI.PMFrequency(end), m_SFI.PhaseMargin(end), m_SFI.DelayMargin(end));
+
+controlLab3('plot', problem, modelSS, designs_final, 'delay', tau_delay)
+set(gcf, 'Name', '6.1: Robustness - Time delay (0.25 s)', 'NumberTitle', 'off');
+
+%% 6.2 Varying physical parameter (m varies between 0.5*m and 2*m)
+k_range = problem.uncertainty.parameterRange; % [0.5, 2]
+labels  = {'Half mass (0.5*m)', 'Double mass (2*m)'};
+
+fprintf('\n--- 6.2 Margins with Varying Mass ---\n');
+for idx = 1:length(k_range)
+    m0   = k_range(idx) * m;
+    A0   = [-1/tau, -K_v/tau, 0; 1/m0, -b/m0, 0; 0, 1, 0];
+    Bd0  = [0; -1/m0; 0];
+    
+    modelTrue = struct('A', A0, 'B', B, 'C', C, 'Bd', Bd0);
+    G0        = tf(ss(A0, B, C, 0));
+    
+    % Marginaler för Lead-lag + prefilter (F*G0)
+    m0_LL  = allmargin(minreal(F_ll4 * G0));
+    
+    % Marginaler för State feedback + I (med utökade matriser Abar0, Bbar0)
+    Abar0  = [A0, zeros(3, 1); -C, 0];
+    Bbar0  = [B; 0];
+    m0_SFI = allmargin(ss(Abar0, Bbar0, Lbar, 0));
+    
+    fprintf('%s:\n', labels{idx});
+    fprintf('  Lead-lag + Fr : wc = %.3f rad/s, Pm = %.2f deg, tau_m = %.3f s\n', ...
+        m0_LL.PMFrequency(end), m0_LL.PhaseMargin(end), m0_LL.DelayMargin(end));
+    fprintf('  State fb + I  : wc = %.3f rad/s, Pm = %.2f deg, tau_m = %.3f s\n', ...
+        m0_SFI.PMFrequency(end), m0_SFI.PhaseMargin(end), m0_SFI.DelayMargin(end));
+    
+    % Plotta enbart massavvikelse
+    controlLab3('plot', problem, modelSS, designs_final, 'trueModel', modelTrue)
+    set(gcf, 'Name', ['6.2: ' labels{idx}], 'NumberTitle', 'off');
+    
+    % Plotta massavvikelse + tidsfördröjning samtidigt (ingår i 6.2)
+    controlLab3('plot', problem, modelSS, designs_final, 'trueModel', modelTrue, 'delay', tau_delay)
+    set(gcf, 'Name', ['6.2: ' labels{idx} ' + delay'], 'NumberTitle', 'off');
+end
+
+%% 6.4 Comparison of all designs
+des_P   = struct('name', 'P (Step 2)',            'F', K_P);
+des_LL3 = struct('name', 'Lead-lag (Step 3)',     'F', F_ll3);
+des_LL4 = struct('name', 'Lead-lag+Fr (Step 4)',  'F', F_ll4, 'Fr', Fr);
+des_SF  = struct('name', 'State fb (Step 5.2)',   'L', L, 'l0', l0);
+des_SFI = struct('name', 'State fb+I (Step 5.3)', 'Lbar', Lbar);
+
+% Tidsdomän: Jämför stegen
+controlLab3('plot', problem, modelSS, {des_P, des_LL3, des_LL4})
+set(gcf, 'Name', '6.4a: Time comparison - Steps 2-4', 'NumberTitle', 'off');
+
+controlLab3('plot', problem, modelSS, {des_LL4, des_SF, des_SFI})
+set(gcf, 'Name', '6.4b: Time comparison - Steps 4-5', 'NumberTitle', 'off');
+
+% Frekvensdomän: Slutna överföringsfunktioner |Gry| och |Gdy|
+Gry_P   = minreal(feedback(K_P * G, 1));
+Gdy_P   = minreal(Gd / (1 + K_P * G));
+
+Gry_LL3 = minreal(feedback(F_ll3 * G, 1));
+Gdy_LL3 = minreal(Gd / (1 + F_ll3 * G));
+
+Gry_LL4 = minreal(Fr * feedback(F_ll4 * G, 1)); % Inklusive förfilter Fr
+Gdy_LL4 = minreal(Gd / (1 + F_ll4 * G));
+
+Gry_SF  = ss(A - B*L, B*l0, C, 0);
+Gdy_SF  = ss(A - B*L, Bd,   C, 0);
+
+Gry_SFI = ss(Abar - Bbar*Lbar, Brbar, Cbar, 0);
+Gdy_SFI = ss(Abar - Bbar*Lbar, Bdbar, Cbar, 0);
+
+% Bode-magnitud för |Gry(iw)|
+figure('Name', '6.4c: |Gry(iw)| - All designs', 'NumberTitle', 'off');
+bodemag(Gry_P, Gry_LL3, Gry_LL4, Gry_SF, Gry_SFI)
+grid on
+legend('P (Step 2)', 'Lead-lag (Step 3)', 'Lead-lag + Fr (Step 4)', ...
+    'State fb (Step 5.2)', 'State fb + I (Step 5.3)', 'Location', 'SouthWest')
+title('Closed-loop reference response |G_{ry}(i\omega)|')
+
+% Bode-magnitud för |Gdy(iw)|
+figure('Name', '6.4d: |Gdy(iw)| - All designs', 'NumberTitle', 'off');
+bodemag(Gdy_P, Gdy_LL3, Gdy_LL4, Gdy_SF, Gdy_SFI)
+grid on
+legend('P (Step 2)', 'Lead-lag (Step 3)', 'Lead-lag + Fr (Step 4)', ...
+    'State fb (Step 5.2)', 'State fb + I (Step 5.3)', 'Location', 'SouthWest')
+title('Closed-loop disturbance sensitivity |G_{dy}(i\omega)|')
